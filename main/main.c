@@ -107,8 +107,13 @@ void app_main(void)
      *   （见 sdgoods_lcd.h 的弹跳预算说明）。若 WiFi/BLE 先于 LVGL 初始化，
      *   LVGL 建缓冲时内部 DMA 最大连续块只剩 ~10KB，随后界面一建就掉到 ~1.4KB，
      *   整屏 flush 分片分配失败 -> 屏幕不更新（「下滑没有控制中心」「打不开 app0」）。 */
-    ESP_ERROR_CHECK(sdgoods_wifi_init());
-    ESP_ERROR_CHECK(sdgoods_ble_init());
+    /* ⚡ 启动耗时优化（2026-11-26）：本工程**只用音频**，不碰 Wi-Fi / BLE。
+     *   这两套栈（尤其 BLE = BT controller + bluedroid）初始化要几十到数百毫秒，
+     *   而求签从头到尾没有一个界面或代码路径用到它们（单应用固件没有 Wi-Fi/BLE 扫描页）。
+     *   不调用 init 不会丢能力：sdgoods_wifi_list() / sdgoods_ble_list() 内部都是
+     *   "if (!s_ready && xxx_init() != ESP_OK) return -1" 的懒初始化，
+     *   将来真要加扫描页，直接调那两个函数即可，不需要把这两行加回来。
+     *   ⚠️ 顺序要求仍然成立：音频必须排在 LVGL/触摸之后（内存/DMA 预算见上）。 */
     ESP_ERROR_CHECK(sdgoods_audio_init());
 
     /* 中文 fallback 已在编译期写入 si_yuan 图标字体的 .fallback 字段
@@ -144,7 +149,11 @@ void app_main(void)
        而内部 DMA 最大连续块是显示管线的硬预算（见 sdgoods_lcd.h 的弹跳预算）。
        放在前面会把 LVGL 建缓冲时的余量压掉，正是 2026-09-19 那次「app 打不开 /
        下滑没有控制中心」的成因。本模块开机日志会打出挂载后的余量便于核对。 */
-    app_data_store_init();
+    /* ⚡ 启动耗时优化（2026-11-26）：本应用不持久化任何数据（签文是常量表，
+     *   没有设置项），这里的 app_data_store 只是平台示例——它会挂载 FAT 分区并
+     *   写一次开机计数（每次启动一次 flash 写）。求签用不到 ⇒ 不调用。
+     *   对照实现仍留在 main/app_data_store.c，将来要存数据直接调它即可。 */
+    /* app_data_store_init(); */
 
     sdgoods_lvgl_loop();      /* 永不返回：sdgoods_power_key_poll + lv_timer_handler + apps_poll */
 }
