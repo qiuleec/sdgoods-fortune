@@ -93,26 +93,120 @@ typedef enum {
 } app_state_t;
 
 typedef struct {
+    int         no;       /* 固定签号 1..100（与签文绑定，不是随机数） */
     const char *level;    /* 上上签 / 上签 / 中签（26px） */
     const char *tag;      /* 英文注脚（14px，ASCII ⇒ 不依赖中文字库） */
     const char *verse1;   /* 签语上句（22px） */
     const char *verse2;   /* 签语下句（22px） */
 } fortune_t;
 
-/* ⚠️ 这里的每个汉字都会被烘进 main/fonts/fortune_cn_*.c，改完必须重新生成字体。 */
+/* 100 支签：上上签 25 / 上签 33 / 中签 42（比例与最初 12 条版本一致：25% / 33% / 42%）。
+ * 每支签的 no 是**固定签号**，与签文绑定 —— 同一支签永远是同一个号码，
+ * 像真签筒里的一支竹签；不要改成随机数（那样同一条签每次显示不同号，看着像出错）。
+ *
+ * 每行的每个汉字都会被烘进 main/fonts/fortune_cn_*.c，改完必须重新生成字体，
+ * 否则屏上是方框。生成参数见 main/fonts/fortune_cn_22.c 文件头的 Opts 注释。 */
 static const fortune_t k_fortunes[] = {
-    { "上上签", "GREAT FORTUNE", "万事顺遂", "心想事成" },
-    { "上上签", "GREAT FORTUNE", "柳暗花明", "渐入佳境" },
-    { "上上签", "GREAT FORTUNE", "春风得意", "花开并蒂" },
-    { "上签",   "GOOD FORTUNE",  "贵人相助", "水到渠成" },
-    { "上签",   "GOOD FORTUNE",  "静待时机", "厚积薄发" },
-    { "上签",   "GOOD FORTUNE",  "星光不问", "赶路人" },
-    { "上签",   "GOOD FORTUNE",  "守正出奇", "稳中求进" },
-    { "中签",   "STEADY LUCK",   "行稳致远", "安之若素" },
-    { "中签",   "STEADY LUCK",   "稍安勿躁", "转机将至" },
-    { "中签",   "STEADY LUCK",   "心之所向", "素履以往" },
-    { "中签",   "STEADY LUCK",   "云开见月", "否极泰来" },
-    { "中签",   "STEADY LUCK",   "且行且惜", "静候佳音" },
+    {   1, "上上签", "GREAT FORTUNE", "万事顺遂", "心想事成" },
+    {   2, "上上签", "GREAT FORTUNE", "柳暗花明", "渐入佳境" },
+    {   3, "上上签", "GREAT FORTUNE", "春风得意", "花开并蒂" },
+    {   4, "上上签", "GREAT FORTUNE", "鹏程万里", "青云直上" },
+    {   5, "上上签", "GREAT FORTUNE", "金玉满堂", "富贵荣华" },
+    {   6, "上上签", "GREAT FORTUNE", "福如东海", "寿比南山" },
+    {   7, "上上签", "GREAT FORTUNE", "三阳开泰", "四季平安" },
+    {   8, "上上签", "GREAT FORTUNE", "五谷丰登", "六合同春" },
+    {   9, "上上签", "GREAT FORTUNE", "七星高照", "八面玲珑" },
+    {  10, "上上签", "GREAT FORTUNE", "十全十美", "百事亨通" },
+    {  11, "上上签", "GREAT FORTUNE", "千祥云集", "万象更新" },
+    {  12, "上上签", "GREAT FORTUNE", "前程似锦", "步步高升" },
+    {  13, "上上签", "GREAT FORTUNE", "喜从天降", "笑口常开" },
+    {  14, "上上签", "GREAT FORTUNE", "枯木逢春", "寒梅傲雪" },
+    {  15, "上上签", "GREAT FORTUNE", "时来运转", "否极泰来" },
+    {  16, "上上签", "GREAT FORTUNE", "花开富贵", "竹报平安" },
+    {  17, "上上签", "GREAT FORTUNE", "龙腾虎跃", "凤舞九天" },
+    {  18, "上上签", "GREAT FORTUNE", "天赐良缘", "地献吉祥" },
+    {  19, "上上签", "GREAT FORTUNE", "锦上添花", "雪中送炭" },
+    {  20, "上上签", "GREAT FORTUNE", "一路顺风", "满载而归" },
+    {  21, "上上签", "GREAT FORTUNE", "旭日东升", "霞光万丈" },
+    {  22, "上上签", "GREAT FORTUNE", "松柏长青", "兰桂齐芳" },
+    {  23, "上上签", "GREAT FORTUNE", "龙凤呈祥", "麒麟献瑞" },
+    {  24, "上上签", "GREAT FORTUNE", "功成名就", "衣锦还乡" },
+    {  25, "上上签", "GREAT FORTUNE", "国泰民安", "家和业兴" },
+    {  26, "上签", "GOOD FORTUNE", "贵人相助", "水到渠成" },
+    {  27, "上签", "GOOD FORTUNE", "静待时机", "厚积薄发" },
+    {  28, "上签", "GOOD FORTUNE", "星光璀璨", "前路可期" },
+    {  29, "上签", "GOOD FORTUNE", "守正出奇", "稳中求进" },
+    {  30, "上签", "GOOD FORTUNE", "勤能补拙", "俭以养德" },
+    {  31, "上签", "GOOD FORTUNE", "读书明理", "行善积福" },
+    {  32, "上签", "GOOD FORTUNE", "厚德载物", "自强不息" },
+    {  33, "上签", "GOOD FORTUNE", "海纳百川", "有容乃大" },
+    {  34, "上签", "GOOD FORTUNE", "壁立千仞", "无欲则刚" },
+    {  35, "上签", "GOOD FORTUNE", "知足常乐", "随遇而安" },
+    {  36, "上签", "GOOD FORTUNE", "宁静致远", "淡泊明志" },
+    {  37, "上签", "GOOD FORTUNE", "饮水思源", "叶落归根" },
+    {  38, "上签", "GOOD FORTUNE", "春华秋实", "夏雨冬雪" },
+    {  39, "上签", "GOOD FORTUNE", "山河无恙", "人间皆安" },
+    {  40, "上签", "GOOD FORTUNE", "风调雨顺", "岁稔年丰" },
+    {  41, "上签", "GOOD FORTUNE", "邻里和睦", "亲友相亲" },
+    {  42, "上签", "GOOD FORTUNE", "良师益友", "切磋琢磨" },
+    {  43, "上签", "GOOD FORTUNE", "勤耕不辍", "秋收可期" },
+    {  44, "上签", "GOOD FORTUNE", "日积月累", "水滴石穿" },
+    {  45, "上签", "GOOD FORTUNE", "绳锯木断", "铁杵成针" },
+    {  46, "上签", "GOOD FORTUNE", "循序渐进", "水涨船高" },
+    {  47, "上签", "GOOD FORTUNE", "脚踏实地", "步步为营" },
+    {  48, "上签", "GOOD FORTUNE", "心平气和", "事缓则圆" },
+    {  49, "上签", "GOOD FORTUNE", "欲速不达", "从容不迫" },
+    {  50, "上签", "GOOD FORTUNE", "审时度势", "量力而行" },
+    {  51, "上签", "GOOD FORTUNE", "见微知著", "防患未然" },
+    {  52, "上签", "GOOD FORTUNE", "知己知彼", "百战不殆" },
+    {  53, "上签", "GOOD FORTUNE", "居安思危", "有备无患" },
+    {  54, "上签", "GOOD FORTUNE", "小成可喜", "大器晚成" },
+    {  55, "上签", "GOOD FORTUNE", "守得云开", "见得月明" },
+    {  56, "上签", "GOOD FORTUNE", "苦尽甘来", "雨后初晴" },
+    {  57, "上签", "GOOD FORTUNE", "桃李成蹊", "松筠有节" },
+    {  58, "上签", "GOOD FORTUNE", "温故知新", "敦行不怠" },
+    {  59, "中签", "STEADY LUCK", "行稳致远", "安之若素" },
+    {  60, "中签", "STEADY LUCK", "稍安勿躁", "转机将至" },
+    {  61, "中签", "STEADY LUCK", "心之所向", "素履以往" },
+    {  62, "中签", "STEADY LUCK", "云开见月", "静待花开" },
+    {  63, "中签", "STEADY LUCK", "且行且惜", "静候佳音" },
+    {  64, "中签", "STEADY LUCK", "山重水复", "峰回有径" },
+    {  65, "中签", "STEADY LUCK", "欲扬先抑", "将进且退" },
+    {  66, "中签", "STEADY LUCK", "蓄势待发", "静水流深" },
+    {  67, "中签", "STEADY LUCK", "韬光养晦", "待时而动" },
+    {  68, "中签", "STEADY LUCK", "不疾不徐", "亦步亦趋" },
+    {  69, "中签", "STEADY LUCK", "进退有度", "取舍有方" },
+    {  70, "中签", "STEADY LUCK", "得失随缘", "心安即是" },
+    {  71, "中签", "STEADY LUCK", "未雨绸缪", "防微杜渐" },
+    {  72, "中签", "STEADY LUCK", "谋事在人", "成事在天" },
+    {  73, "中签", "STEADY LUCK", "尽心尽力", "听天由命" },
+    {  74, "中签", "STEADY LUCK", "三思而行", "再思可矣" },
+    {  75, "中签", "STEADY LUCK", "慎终如始", "则无败事" },
+    {  76, "中签", "STEADY LUCK", "积跬步者", "至千里也" },
+    {  77, "中签", "STEADY LUCK", "锲而不舍", "金石可镂" },
+    {  78, "中签", "STEADY LUCK", "玉经雕琢", "方成其器" },
+    {  79, "中签", "STEADY LUCK", "人经学问", "方明其理" },
+    {  80, "中签", "STEADY LUCK", "临渊羡鱼", "不如结网" },
+    {  81, "中签", "STEADY LUCK", "扬汤止沸", "不如去薪" },
+    {  82, "中签", "STEADY LUCK", "塞翁失马", "焉知非福" },
+    {  83, "中签", "STEADY LUCK", "失之东隅", "收之桑榆" },
+    {  84, "中签", "STEADY LUCK", "尺有所短", "寸有所长" },
+    {  85, "中签", "STEADY LUCK", "金无足赤", "人无完人" },
+    {  86, "中签", "STEADY LUCK", "月有盈亏", "事有起落" },
+    {  87, "中签", "STEADY LUCK", "花无百日", "人无千日" },
+    {  88, "中签", "STEADY LUCK", "潮起潮落", "云卷云舒" },
+    {  89, "中签", "STEADY LUCK", "风来疏竹", "风过无声" },
+    {  90, "中签", "STEADY LUCK", "雁过寒潭", "雁去无影" },
+    {  91, "中签", "STEADY LUCK", "静以修身", "学以广才" },
+    {  92, "中签", "STEADY LUCK", "恬淡寡欲", "心静自安" },
+    {  93, "中签", "STEADY LUCK", "不忮不求", "何用不臧" },
+    {  94, "中签", "STEADY LUCK", "心宽体胖", "量大福大" },
+    {  95, "中签", "STEADY LUCK", "少即是多", "慢即是快" },
+    {  96, "中签", "STEADY LUCK", "留白之处", "自有天地" },
+    {  97, "中签", "STEADY LUCK", "退一步者", "海阔天空" },
+    {  98, "中签", "STEADY LUCK", "让三分者", "天宽地阔" },
+    {  99, "中签", "STEADY LUCK", "忍一时者", "风平浪静" },
+    { 100, "中签", "STEADY LUCK", "守拙抱朴", "与世无争" },
 };
 #define FORTUNE_N  ((int)(sizeof(k_fortunes) / sizeof(k_fortunes[0])))
 
@@ -300,7 +394,7 @@ static void render_fortune(void)
 
     const fortune_t *f = &k_fortunes[idx];
     char no[16];
-    snprintf(no, sizeof(no), "No.%02d", 1 + (int)(esp_random() % 88u));
+    snprintf(no, sizeof(no), "No.%02d", f->no);   /* 签号与签文绑定，不另行随机 */
 
     lv_label_set_text(s_lbl_tag, f->tag);
     lv_label_set_text(s_lbl_level, f->level);
@@ -308,7 +402,7 @@ static void render_fortune(void)
     lv_label_set_text(s_lbl_v2, f->verse2);
     lv_label_set_text(s_lbl_no, no);
     s_draw_no++;
-    ESP_LOGI(TAG, "draw #%d: %s %s %s %s", s_draw_no, f->level, f->verse1, f->verse2, no);
+    ESP_LOGI(TAG, "draw #%d: No.%02d %s %s %s", s_draw_no, f->no, f->level, f->verse1, f->verse2);
 }
 
 static void on_shrink_ready(lv_anim_t *a)

@@ -17,13 +17,15 @@ A palm-sized badge with a 360×360 round screen normally shows a **face-down for
 |---|---|
 | ![Idle](screenshot/app-idle.jpg) | ![Drawn](screenshot/app-drawn.jpg) |
 
-There are 12 fortunes in three tiers; the same one never comes up twice in a row:
+There are **100 fortunes** in three tiers; the same one never comes up twice in a row:
 
 | Tier | English tag | Count | Example verse |
 |---|---|---|---|
-| Great Fortune | GREAT FORTUNE | 3 | 万事顺遂 · 心想事成 |
-| Good Fortune | GOOD FORTUNE | 4 | 贵人相助 · 水到渠成 |
-| Steady Luck | STEADY LUCK | 5 | 行稳致远 · 安之若素 |
+| Great Fortune | GREAT FORTUNE | 25 | 万事顺遂 · 心想事成 |
+| Good Fortune | GOOD FORTUNE | 33 | 贵人相助 · 水到渠成 |
+| Steady Luck | STEADY LUCK | 42 | 行稳致远 · 安之若素 |
+
+The `No.01`–`No.100` printed at the bottom of the card is a **fixed slip number bound to the verse** — the same slip always carries the same number, like a numbered bamboo stick in a real fortune tube. The numbers are hard-coded in the `k_fortunes` table (from `ui_fortune.c:103`), not randomised per draw.
 
 (The verses themselves are Chinese — this is a Chinese fortune-telling app.)
 
@@ -52,7 +54,7 @@ Shake detection uses the on-board **QMI8658** six-axis IMU (gyroscope magnitude)
 | Target | `esp32s3` |
 | On-screen text | ASCII only (`SHAKE TO DRAW` / `SHAKE AGAIN`); only the fortune verses use the Chinese subset font |
 
-The Chinese verses use a **subset font**: `main/fonts/fortune_cn_22.c` and `fortune_cn_26.c` only bake in the 82 glyphs used by these 12 verses. **If you change a verse you must regenerate the font**, otherwise you get tofu boxes.
+The Chinese verses use a **subset font**: `main/fonts/fortune_cn_22.c` bakes in the **448 glyphs** used by these 100 verses (plus ASCII), and `fortune_cn_26.c` only holds the three tier-label glyphs plus the 「签」 on the slip back. **If you change a verse you must regenerate the font**, otherwise you get tofu boxes — the exact generation arguments are recorded in the `Opts:` header of both font files.
 
 ---
 
