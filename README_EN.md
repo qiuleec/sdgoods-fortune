@@ -41,7 +41,7 @@ The `No.01`–`No.100` printed at the bottom of the card is a **fixed slip numbe
 | Power key (one short press) | Drawn state → back to idle; idle state → leave the app (returns to launcher in multi-app mode) |
 | Swipe down from the top | Opens the platform's control center (volume / brightness / battery / about / power) |
 
-Shake detection uses the on-board **QMI8658** six-axis IMU (gyroscope magnitude), with a 38/29 dps hysteresis and a 350 ms gap reset. **Caveat:** this IMU has a resting bias of about 23 dps in magnitude, so any threshold below 23 can never exit the "shaking" state — don't lower it past that.
+Shake detection uses the on-board **QMI8658** six-axis IMU. **The bias must be removed per axis:** at rest the three axes differ (measured x≈-10 / y≈+17 / z≈-1 dps) while the *magnitude* stays around 36 — comparing the raw magnitude against a threshold makes the card "shake" while sitting still, and subtracting a single magnitude-level bias does nothing either (a single shaking axis barely changes the magnitude). After per-axis subtraction the net angular rate uses a **14/7 dps hysteresis** with a 350 ms gap reset.
 
 ---
 
@@ -116,7 +116,9 @@ docs/                       # environment, build, architecture, app SDK, publish
 
 ## Implementation notes
 
-- **Shake detection**: `ui_fortune.c` reads `sdgoods_hw_gyro()` every 20 ms and computes the vector magnitude; ≥38 dps enters "shaking", <29 leaves it (the hysteresis must sit above the ~23 dps resting bias). Once cumulative shake time reaches `SHAKE_HOLD_MS` (2000 ms) the fortune is drawn; a pause longer than `SHAKE_GAP_MS` (350 ms) resets progress. The footer shows live progress such as `SHAKING 42%`.
+- **Shake detection**: `ui_fortune.c` reads `sdgoods_hw_gyro()` every 20 ms and **subtracts the calibrated per-axis bias** before taking the magnitude; ≥14 dps (confirmed over 2 samples) enters "shaking", <7 dps leaves it. Once cumulative shake time reaches `SHAKE_HOLD_MS` (2000 ms) the fortune is drawn; a pause longer than `SHAKE_GAP_MS` (350 ms) resets progress. The footer shows live progress such as `SHAKING 42%`.
+- **Bias calibration**: the first 600 ms after opening the app only samples (no judging); afterwards the bias tracks slowly (alpha 0.03, τ≈0.7 s at 50 Hz) while idle and freezes while shaking. It is recalibrated on every entry, since the badge may be lying differently.
+- **Quiet before re-drawing**: after a fortune appears, the badge must stay quiet for 600 ms (net rate <7 dps) before the next shake is armed — otherwise putting your hand back on the magnet would pull the card away.
 - **Flip animation**: the slip's width goes `120 → 224` and height `200 → 224` via LVGL `lv_anim`; `on_shrink_ready()` renders the verse and fires the chime.
 - **Centering**: `apply_card_size()` clears `translate_x` at the end — `lv_obj_align()` does **not** clear style translations, so without it the residual sway offset leaks into the drawn card and looks off-centre.
 - **No accidental redraw**: in `ST_DONE` only the offset is reset and the sway driver stops, so a light nudge after the card appears doesn't fold it away.
