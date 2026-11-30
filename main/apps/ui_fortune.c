@@ -74,10 +74,18 @@ static const char *TAG = "ui_fortune";
 #define CARD_H_FULL    224
 
 /* ---- 摇动判据：累计摇满 2 秒出签 ----
- * 回差设计：≥38 才算「正在摇」，掉到 <29 才算「停下」。
- * 下限 29 必须高于静止零偏 23，否则一停下来还是「在摇」，计时永远不清零。 */
-#define SHAKE_MAG_ON       38   /* 进入「正在摇」（dps，合成模长） */
-#define SHAKE_MAG_OFF      29   /* 退出「正在摇」的回差下限 */
+ *
+ * ⚠️ 阈值是「扣掉零偏之后的净动作量」，不是陀螺仪原始模长。
+ * 板载 QMI8658 静止时三轴读数约 -10/21/-1，合成模长恒为 ~23 dps（真机实测）。
+ * 早先直接拿原始模长比 38：静止就已经 23，手一抖就过线 —— 用户反馈「刚进去就
+ * 显示正在摇动」「轻轻晃一下就出签」。现在开机先在安静窗口里逐轴量出零偏，
+ * 之后用「三轴各自扣零偏再合成」的净角速度判定，静止时自然落在 0 附近。 */
+#define SHAKE_MAG_ON       14.0f /* 净角速度 ≥14 dps 才算「正在摇」 */
+#define SHAKE_MAG_OFF      7.0f  /* 净角速度 <7 dps 才算「停下」（回差 2:1） */
+#define SHAKE_ON_CONFIRM   2     /* 连续几个采样都过线才算，滤掉单点尖峰 */
+#define SHAKE_SETTLE_MS    600   /* 进应用后静默采样这么久，只用来量零偏 */
+#define SHAKE_BIAS_ALPHA   0.03f /* 安静时的零偏跟踪速率（50Hz 下时间常数约 0.7s） */
+#define SHAKE_BIAS_MAX     58.0f /* 单轴零偏合理上限（满量程 64 dps），出界就钳住 */
 #define SHAKE_HOLD_MS      2000 /* 累计摇够 2 秒出签 */
 #define SHAKE_GAP_MS       350  /* 停顿超过此值：进度清零重来 */
 #define SHAKE_SWING_HZ     4.0f /* 摇动时的视觉摆动频率 */
@@ -232,6 +240,13 @@ static int       s_last_fortune = -1;
 static bool    s_shaking_now;   /* 当前这一采样是否「正在摇」 */
 static int64_t s_hold_us;       /* 已累计的摇动时长 */
 static int64_t s_last_on_us;    /* 最近一次「正在摇」的时刻（判断停顿） */
+static float   s_bias_x;        /* 陀螺仪三轴静止零偏（dps）—— 开机静默窗口里逐轴量出来 */
+static float   s_bias_y;
+static float   s_bias_z;
+static bool    s_settled;       /* 零偏是否已标定（静默窗口结束） */
+static int64_t s_settle_us;     /* 静默窗口里的累计采样次数换算的时长 */
+static int     s_on_count;      /* 连续过线采样数（滤单点尖峰） */
+static bool    s_redraw_armed;  /* 出签后已经静止过：这时再摇才会收签重抽 */
 static char    s_hint[24];      /* 当前底部提示，避免同文案重复重绘 */
 static int64_t s_hint_us;       /* 上次刷新进度的时刻 */
 
@@ -248,6 +263,11 @@ static void on_menu_exit(void)
     s_hold_us = 0;
     s_shaking_now = false;
     s_last_on_us = 0;
+    s_bias_x = s_bias_y = s_bias_z = 0.0f;
+    s_settled = false;
+    s_settle_us = 0;
+    s_on_count = 0;
+    s_redraw_armed = false;
     s_hint[0] = '\0';
     ESP_LOGI(TAG, "exit");
 }
@@ -366,6 +386,10 @@ static void on_grow_ready(lv_anim_t *a)
 {
     (void)a;
     s_state = ST_DONE;
+    s_redraw_armed = false;   /* 必须等用户停手，见 poll_shake 里的说明 */
+    s_hold_us = 0;
+    s_shaking_now = false;
+    s_last_on_us = 0;
     s_last_draw_us = esp_timer_get_time();
     set_hint("SHAKE AGAIN");
 
@@ -521,16 +545,80 @@ static void poll_shake(void)
     if (!sdgoods_hw_gyro(&gx, &gy, &gz)) {
         return;   /* IMU 不可用：仍可用点按抽签 */
     }
-    const float mag = sqrtf((float)(gx * gx + gy * gy + gz * gz));
 
-    /* 回差：超过 ON 才算「正在摇」，掉到 OFF 以下才算「停下」 */
-    if (!s_shaking_now && mag >= (float)SHAKE_MAG_ON) {
-        s_shaking_now = true;
-    } else if (s_shaking_now && mag < (float)SHAKE_MAG_OFF) {
+    /* ---- 零偏标定窗口 ----------------------------------------------------
+     * 刚进应用的头 600ms 不判摇动，只量静止零偏。
+     *
+     * ⚠️ 必须**逐轴**标定，不能拿合成模长当零偏：真机静止读数约 x=-16 y=+32 z=-1，
+     * 合成模长 36 dps —— 可它全是常量偏置，动起来时某一轴的增量几乎不会让模长变大
+     * （实测摇动时 mag 仍在 35.8~36.7 之间跳），于是「扣模长」等于什么都没扣。
+     * 逐轴相减后再合成，静止≈0、摇动才涨，这才是真正在测角速度。
+     * 之后安静期继续慢速跟踪（温漂），动起来时冻结，避免把晃动当成零偏。 */
+    if (!s_settled) {
+        const float fx = (float)gx, fy = (float)gy, fz = (float)gz;
+        const bool first = (s_settle_us == 0);
+        s_bias_x = first ? fx : (s_bias_x * 0.8f + fx * 0.2f);
+        s_bias_y = first ? fy : (s_bias_y * 0.8f + fy * 0.2f);
+        s_bias_z = first ? fz : (s_bias_z * 0.8f + fz * 0.2f);
+        s_settle_us += dt_us;
+        if (s_settle_us >= (int64_t)SHAKE_SETTLE_MS * 1000) {
+            s_settled = true;
+            ESP_LOGI(TAG, "gyro bias calibrated: x=%.1f y=%.1f z=%.1f dps",
+                     (double)s_bias_x, (double)s_bias_y, (double)s_bias_z);
+        }
+        return;
+    }
+
+    /* 净角速度：三轴各自扣掉零偏后再合成。静止时≈0，摇起来才涨。 */
+    float dx = (float)gx - s_bias_x;
+    float dy = (float)gy - s_bias_y;
+    float dz = (float)gz - s_bias_z;
+    const float act = sqrtf(dx * dx + dy * dy + dz * dz);
+
+    /* 回差 + 连续确认：过 ON 要连续 SAMPLES 个采样点，掉到 OFF 以下立刻算停。
+     * 单点尖峰（磕到桌子、磁吸吸上去的那一下）再来一次也凑不满 2 秒。 */
+    /* 连续确认只在「从真正静止开始」时要：一次摇晃里 act 每个周期都会过零，
+     * 若每次都重新确认，2 秒的累计会白损失一半（用户会感觉又变难摇了）。
+     * 判据：GAP 窗口内刚有过动作 ⇒ 还在同一次摇晃里，直接进入。 */
+    const bool recent = (s_last_on_us != 0) && ((now - s_last_on_us) / 1000 <= SHAKE_GAP_MS);
+    if (!s_shaking_now) {
+        if (act >= SHAKE_MAG_ON) {
+            if (++s_on_count >= SHAKE_ON_CONFIRM || recent) {
+                s_shaking_now = true;
+                s_on_count = 0;
+            }
+        } else {
+            s_on_count = 0;
+        }
+    } else if (act < SHAKE_MAG_OFF) {
         s_shaking_now = false;
     }
 
-    if (s_shaking_now) {
+    /* 安静时慢慢跟一下零偏；正在摇时冻结（否则晃动会被当成新零偏吃掉） */
+    if (!s_shaking_now) {
+        s_bias_x += ((float)gx - s_bias_x) * SHAKE_BIAS_ALPHA;
+        s_bias_y += ((float)gy - s_bias_y) * SHAKE_BIAS_ALPHA;
+        s_bias_z += ((float)gz - s_bias_z) * SHAKE_BIAS_ALPHA;
+        if (s_bias_x >  SHAKE_BIAS_MAX) s_bias_x =  SHAKE_BIAS_MAX;
+        if (s_bias_x < -SHAKE_BIAS_MAX) s_bias_x = -SHAKE_BIAS_MAX;
+        if (s_bias_y >  SHAKE_BIAS_MAX) s_bias_y =  SHAKE_BIAS_MAX;
+        if (s_bias_y < -SHAKE_BIAS_MAX) s_bias_y = -SHAKE_BIAS_MAX;
+        if (s_bias_z >  SHAKE_BIAS_MAX) s_bias_z =  SHAKE_BIAS_MAX;
+        if (s_bias_z < -SHAKE_BIAS_MAX) s_bias_z = -SHAKE_BIAS_MAX;
+    }
+
+    /* 出签之后必须「先静止一会儿」才允许再摇 —— 否则出签那一下的余振、
+     * 手放回磁吸的轻碰会被接着算进下一次累计，用户看到的就是「刚出的签
+     * 一晃就没了、直接回到签背」。 */
+    if (s_state == ST_DONE && !s_redraw_armed) {
+        if (act < SHAKE_MAG_OFF && (now - s_last_draw_us) > (int64_t)REDRAW_GUARD_MS * 1000) {
+            s_redraw_armed = true;
+            ESP_LOGI(TAG, "quiet after draw: shake again to re-draw");
+        }
+        s_hold_us = 0;
+        s_shaking_now = false;
+        s_last_on_us = 0;
+    } else if (s_shaking_now) {
         s_hold_us += dt_us;
         s_last_on_us = now;
     } else if (s_last_on_us && (now - s_last_on_us) / 1000 > SHAKE_GAP_MS) {
@@ -565,7 +653,8 @@ static void poll_shake(void)
         s_shaking_now = false;
         s_last_on_us = 0;
         if (s_state == ST_IDLE || s_state == ST_DONE) {
-            ESP_LOGI(TAG, "shake reached %d ms (mag %.0f)", SHAKE_HOLD_MS, (double)mag);
+            ESP_LOGI(TAG, "shake reached %d ms (act %.0f)",
+                     SHAKE_HOLD_MS, (double)act);
             start_draw();
         }
     }
@@ -713,6 +802,12 @@ void ui_fortune_start(void)
     s_shaking_now = false;
     s_hold_us = 0;
     s_last_on_us = 0;
+    /* 零偏每次进应用重新量：设备可能换了摆放（磁吸/桌面/手持），旧值不再适用 */
+    s_bias_x = s_bias_y = s_bias_z = 0.0f;
+    s_settled = false;
+    s_settle_us = 0;
+    s_on_count = 0;
+    s_redraw_armed = false;
     s_state = ST_IDLE;
     s_hint[0] = '\0';
     set_hint("SHAKE TO DRAW");
